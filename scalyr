@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 #
 # Scalyr command-line utility
 
@@ -10,33 +10,11 @@ import datetime
 import json
 import csv
 import re
-
-# unicode string type, set to str initially as 'str' exists in both
-# python 2 and 3.  If python 2 we will override it with the unicode
-# type.  If python 3 we'll do nothing as 'str' is the unicode type
-# for python 3
-_unicode_type = str
-
-# are we python2 or not
-_python2 = False
-
-try:
-    # Python 2 versions
-    import httplib
-    import StringIO
-    from urlparse import urlparse
-
-    # if we are here then it's python 2 so set _unicode_type to unicode
-    _unicode_type = unicode
-    _python2 = True
-
-except ImportError:
-    # Python 3+ versions
-    import http.client as httplib
-    import io as StringIO
-    from urllib.parse import urlparse
+import http.client
+import io
 
 from collections import deque
+from urllib.parse import urlparse
 
 # Define some constants
 TOOL_VERSION = "0.4"
@@ -278,22 +256,6 @@ def print_stderr(message):
     sys.stderr.write(str(message) + '\n')
 
 
-def output_encoded(message):
-    """Converts a string to ensure the output will be utf8 so that output can be safely redirected
-    to a file without causing conversion errors.  This works differently in Python2 vs Python3
-
-    In Python2, we need to explicitly convert all unicode strings to utf8 otherwise we'll get a conversion
-        error if output contains unicode *and* output has been redirected to a file.
-    In Python3, output is utf8 by default and we need to leave the string alone - if we manually convert
-        python3 strings to utf8 then the output will wrap all strings in b''
-
-    """
-    if _python2 and type(message) is _unicode_type:
-        return message.encode('utf-8')
-
-    return message
-
-
 # Open a connection to the given server, honoring the proxy settings.
 # args: Our parsed command-line arguments
 # serverAddress: Server URL, e.g. "https://www.scalyr.com"; no scheme means https
@@ -323,16 +285,16 @@ def openConnection(args, serverAddress, verbose):
 
     if useSSL and useProxy:
         proxyAddress = parseProxyAddress(proxyAddress)
-        conn = httplib.HTTPSConnection(proxyAddress.hostname, proxyAddress.port)
+        conn = http.client.HTTPSConnection(proxyAddress.hostname, proxyAddress.port)
         conn.set_tunnel(serverAddress)
     elif useProxy:
         proxyAddress = parseProxyAddress(proxyAddress)
-        conn = httplib.HTTPConnection(proxyAddress.hostname, proxyAddress.port)
+        conn = http.client.HTTPConnection(proxyAddress.hostname, proxyAddress.port)
         conn.set_tunnel(serverAddress)
     elif useSSL:
-        conn = httplib.HTTPSConnection(serverAddress)
+        conn = http.client.HTTPSConnection(serverAddress)
     else:
-        conn = httplib.HTTPConnection(serverAddress)
+        conn = http.client.HTTPConnection(serverAddress)
     return conn
 
 
@@ -454,7 +416,7 @@ def commandExpand(parser):
         print_stderr(responseBody)
         sys.exit(1)
 
-    print(output_encoded(json.dumps(parsedResponse, sort_keys=True, indent=2, separators=(',', ': '))))
+    print(json.dumps(parsedResponse, sort_keys=True, indent=2, separators=(',', ': ')))
 
 
 # Implement the "scalyr get-file" command.
@@ -478,7 +440,7 @@ def commandGetFile(parser):
 
         print_stderr('Retrieved file "%s", version %d, created %s, modified %s, length %s' % (
         args.filepath, response['version'], createDate, modDate, len(response['content'])))
-        print(output_encoded(response['content']))
+        print(response['content'])
 
 
 # Implement the "scalyr put-file" command.
@@ -614,10 +576,10 @@ def commandQuery(parser):
     matches = response['matches']
 
     if args.output == 'json':
-        print(output_encoded(rawResponse))
+        print(rawResponse)
     elif args.output == 'json-pretty':
-        print(output_encoded(json.dumps(response, ensure_ascii=args.no_escape_unicode, sort_keys=True, indent=2,
-                                        separators=(',', ': '))))
+        print(json.dumps(response, ensure_ascii=args.no_escape_unicode, sort_keys=True, indent=2,
+                         separators=(',', ': ')))
     elif args.output == 'csv':
         columnList = columns.split(',')
 
@@ -625,7 +587,7 @@ def commandQuery(parser):
         for i in range(len(columnList)):
             ar.append(columnList[i])
 
-        csvBuffer = StringIO.StringIO()
+        csvBuffer = io.StringIO()
         csvWriter = csv.writer(csvBuffer, dialect='excel')
         csvWriter.writerow(ar)
         for i in range(len(matches)):
@@ -634,9 +596,9 @@ def commandQuery(parser):
             for i in range(len(columnList)):
                 column = columnList[i]
                 if column in match:
-                    ar[i] = output_encoded(match.get(column))
+                    ar[i] = match.get(column)
                 elif column in attributes:
-                    ar[i] = output_encoded(attributes.get(column))
+                    ar[i] = attributes.get(column)
                 else:
                     ar[i] = ''
             csvWriter.writerow(ar)
@@ -668,7 +630,6 @@ def printReadableRow(output, match):
 
     message = message.rstrip()
 
-    message = output_encoded(message)
     attributes = match.get('attributes')
 
     if output == 'singleline':
@@ -823,18 +784,17 @@ def commandNumericQuery(parser):
 # Print the output of a facet-query command.
 def printFacetResults(matchCount, values, outputFormat, rawResponse, response, ensure_ascii=True):
     if outputFormat == 'json':
-        print(output_encoded(rawResponse))
+        print(rawResponse)
     elif outputFormat == 'json-pretty':
-        print(output_encoded(
-            json.dumps(response, ensure_ascii=ensure_ascii, sort_keys=True, indent=2, separators=(',', ': '))))
+        print(json.dumps(response, ensure_ascii=ensure_ascii, sort_keys=True, indent=2, separators=(',', ': ')))
     else:
         # csv
-        csvBuffer = StringIO.StringIO()
+        csvBuffer = io.StringIO()
         csvWriter = csv.writer(csvBuffer, dialect='excel')
         csvWriter.writerow(['count', 'value'])
         for i in range(len(values)):
             valueAndCount = values[i]
-            csvWriter.writerow([valueAndCount.get('count'), output_encoded(valueAndCount.get('value'))])
+            csvWriter.writerow([valueAndCount.get('count'), valueAndCount.get('value')])
         print(csvBuffer.getvalue())
 
 
@@ -883,13 +843,12 @@ def printPowerResults(outputFormat, rawResponse, response, ensure_ascii=True):
         return col.get('name')
 
     if outputFormat == 'json':
-        print(output_encoded(rawResponse))
+        print(rawResponse)
     elif outputFormat == 'json-pretty':
-        print(output_encoded(
-            json.dumps(response, ensure_ascii=ensure_ascii, sort_keys=True, indent=2, separators=(',', ': '))))
+        print(json.dumps(response, ensure_ascii=ensure_ascii, sort_keys=True, indent=2, separators=(',', ': ')))
     else:
         # csv
-        csvBuffer = StringIO.StringIO()
+        csvBuffer = io.StringIO()
         csvWriter = csv.writer(csvBuffer, dialect='excel')
 
         if (len(warnings) > 0):
@@ -898,9 +857,9 @@ def printPowerResults(outputFormat, rawResponse, response, ensure_ascii=True):
             csvWriter.writerow(["%d of %d events (%.1f%%) were omitted due to memory limits" % (
             omittedEvents, matchingEvents, (omittedEvents * 100) / matchingEvents)])
 
-        csvWriter.writerow(map(output_encoded, map(col_name, columns)))
+        csvWriter.writerow(map(col_name, columns))
         for i in range(len(values)):
-            csvWriter.writerow(map(output_encoded, values[i]))
+            csvWriter.writerow(values[i])
         print(csvBuffer.getvalue())
 
 

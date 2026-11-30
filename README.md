@@ -17,6 +17,8 @@ Command-line tool for accessing Scalyr services. The following commands are curr
 
 ## Installation
 
+The tool requires Python 3.6 or later.
+
 Simply download the script file and make it executable. For instance:
 
     curl https://raw.githubusercontent.com/scalyr/scalyr-tool/master/scalyr > scalyr
